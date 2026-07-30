@@ -1,0 +1,23 @@
+services:
+  caddy-editor:
+    build: .
+    container_name: caddy-editor
+    restart: unless-stopped
+    ports:
+      - "${PORT:-8099}:8000"
+    volumes:
+      - ${CADDY_DIR}:${CADDY_DIR}
+    env_file:
+      - .env
+    environment:
+      - CADDY_DIR=${CADDY_DIR}
+      - RETURN_IP_ADDRESS=${RETURN_IP_ADDRESS}
+      - EDITOR_USERNAME=${EDITOR_USERNAME:-admin}
+      - EDITOR_PASSWORD=${EDITOR_PASSWORD:-admin123}
+      - ENVIRONMENT=${ENVIRONMENT}
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 30s

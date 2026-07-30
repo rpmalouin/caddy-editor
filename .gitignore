@@ -1,0 +1,47 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+*.egg-info/
+dist/
+build/
+
+# Environment
+.env
+.env.local
+.env.development
+.env.production
+
+# IDE / Editor
+.cursorrules
+.windsurfrules
+.mcp.json
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# AI Agent configs
+.claude/
+.codebuddy/
+.gemini/
+.kiro/
+.qoder/
+AGENTS.md
+CLAUDE.md
+CODEBUDDY.md
+GEMINI.md
+QODER.md
+opencode.jsonc
+
+# Code review artifacts
+.code-review-graph/
+CODE_REVIEW.md
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log

@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Caddyfile Editor - {{ filename }}</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script type="importmap">
+    {
+        "imports": {
+            "codemirror": "https://esm.sh/codemirror@6.0.1",
+            "@codemirror/state": "https://esm.sh/@codemirror/state@^6.0.0",
+            "@codemirror/theme-one-dark": "https://esm.sh/@codemirror/theme-one-dark@6.1.2"
+        }
+    }
+    </script>
+    <style>
+        .cm-editor {
+            height: 100%;
+            font-size: 0.875rem;
+        }
+        .cm-editor .cm-scroller {
+            overflow: auto;
+        }
+        .cm-editor.cm-focused {
+            outline: none;
+        }
+        .cm-editor .cm-gutters {
+            border-right: 1px solid rgba(148, 163, 184, 0.15);
+        }
+    </style>
+    <script>
+        function confirmSave() {
+            return confirm("Are you sure you want to save changes? This will overwrite the current Caddyfile and redirect you back.");
+        }
+
+        function confirmCancel(event) {
+            event.preventDefault();
+            event.stopPropagation();
+
+            var hasUnsavedChanges = typeof window.hasUnsavedChanges === 'function'
+                ? window.hasUnsavedChanges()
+                : document.querySelector('textarea') && document.querySelector('textarea').value !== '';
+
+            var message = hasUnsavedChanges
+                ? 'You have unsaved changes. Are you sure you want to cancel and close the editor?'
+                : 'Are you sure you want to cancel and close the editor?';
+
+            if (confirm(message)) {
+                var returnUrl = "{{ return_ip_address }}".trim();
+                var redirectUrl = '';
+
+                if (returnUrl && returnUrl !== '') {
+                    redirectUrl = returnUrl;
+                } else {
+                    var currentUrl = new URL(window.location.href);
+                    redirectUrl = currentUrl.origin + '/';
+                }
+
+                window.location.href = redirectUrl;
+            }
+            return false;
+        }
+
+        function showLoading() {
+            var button = document.querySelector('button[type="submit"]');
+            if (button) {
+                button.innerHTML = '<span class="inline-block animate-spin rounded-full h-4 w-4 border-b-2 border-white mr-2"></span>Saving...';
+                button.disabled = true;
+            }
+        }
+
+        function dismissAlert(id) {
+            var el = document.getElementById(id);
+            if (el) el.remove();
+        }
+    </script>
+</head>
+<body class="bg-slate-900 text-slate-100 h-screen flex flex-col">
+    <form action="/save" method="post" onsubmit="showLoading()" class="flex flex-col h-full">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input type="hidden" name="filename" value="{{ filename }}">
+
+        <header class="bg-slate-800 border-b border-slate-700 p-4 flex justify-between items-center">
+            <div class="flex items-center gap-4">
+                <h1 class="text-xl font-bold">Caddyfile Editor</h1>
+                <div class="flex items-center gap-2">
+                    <span class="text-slate-400">File:</span>
+                    <select id="fileSelect" class="bg-slate-700 border border-slate-600 rounded px-2 py-1 text-sm">
+                        {% for file in caddyfiles %}
+                        <option value="{{ file }}" {% if file == filename %}selected{% endif %}>{{ file }}</option>
+                        {% endfor %}
+                    </select>
+                    <a href="/new" class="text-slate-300 hover:text-white text-sm ml-2">+ New</a>
+                </div>
+            </div>
+            <div>
+                <button type="submit" class="bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded font-medium transition" onclick="return confirmSave()">Save Changes</button>
+                <button type="button" onclick="confirmCancel(event)" class="bg-slate-700 hover:bg-slate-600 text-white px-4 py-2 rounded font-medium transition ml-2">Cancel</button>
+            </div>
+        </header>
+
+        {% if success %}
+        <div id="successAlert" class="bg-green-900/30 border border-green-700 m-4 p-4 rounded flex justify-between items-center">
+            <div>
+                <h3 class="font-bold text-green-300">Success</h3>
+                <p class="text-green-200 text-sm mt-1">{{ success }}</p>
+            </div>
+            <button onclick="dismissAlert('successAlert')" class="text-green-300 hover:text-green-100 text-xl">&times;</button>
+        </div>
+        {% endif %}
+
+        {% if error %}
+        <div id="errorAlert" class="bg-red-900/30 border border-red-700 m-4 p-4 rounded flex justify-between items-center">
+            <div>
+                <h3 class="font-bold text-red-300">Error</h3>
+                <p class="text-red-200 text-sm mt-1">{{ error }}</p>
+            </div>
+            <button onclick="dismissAlert('errorAlert')" class="text-red-300 hover:text-red-100 text-xl">&times;</button>
+        </div>
+        {% endif %}
+
+        <main class="flex-1 flex flex-col p-4">
+            <div class="mb-4 text-sm text-slate-400">
+                Editing: {{ filename }}
+                <span class="ml-4" id="lineCount">{% if content %}{{ content.splitlines()|length }} lines{% endif %}</span>
+            </div>
+
+            <textarea name="content" id="content" class="flex-1 w-full bg-slate-950 font-mono text-sm p-4 rounded border border-slate-700 focus:outline-none focus:border-blue-500 resize-none" spellcheck="false" placeholder="# Add your Caddyfile configuration here...">{{ content }}</textarea>
+            <div id="editor" class="flex-1 w-full overflow-hidden rounded border border-slate-700 hidden"></div>
+        </main>
+    </form>
+
+    <script type="module">
+        import { basicSetup, EditorView } from "codemirror";
+        import { EditorState } from "@codemirror/state";
+        import { oneDark } from "@codemirror/theme-one-dark";
+
+        var textarea = document.getElementById('content');
+        var editorDiv = document.getElementById('editor');
+        var lineCountSpan = document.getElementById('lineCount');
+        var initialContent = textarea.value;
+
+        var view = new EditorView({
+            state: EditorState.create({
+                doc: initialContent,
+                extensions: [
+                    basicSetup,
+                    oneDark,
+                    EditorView.updateListener.of(function(update) {
+                        if (update.docChanged) {
+                            lineCountSpan.textContent = update.state.doc.lines + ' lines';
+                        }
+                    })
+                ]
+            }),
+            parent: editorDiv
+        });
+
+        window.hasUnsavedChanges = function() {
+            return view.state.doc.toString() !== initialContent;
+        };
+
+        lineCountSpan.textContent = initialContent.split('\n').length + ' lines';
+
+        document.querySelector('form').addEventListener('submit', function() {
+            textarea.value = view.state.doc.toString();
+        });
+
+        window.addEventListener('beforeunload', function(e) {
+            if (window.hasUnsavedChanges()) {
+                e.preventDefault();
+                e.returnValue = 'You have unsaved changes. Are you sure you want to close this tab?';
+            }
+        });
+
+        textarea.classList.add('hidden');
+        editorDiv.classList.remove('hidden');
+    </script>
+</body>
+</html>
