@@ -7,6 +7,9 @@ services:
       - "${PORT:-8099}:8000"
     volumes:
       - ${CADDY_DIR}:${CADDY_DIR}
+      # Mount the Docker socket so the editor can run `docker exec` to reload
+      # the Caddy container and `docker logs` to capture its recent log output.
+      - /var/run/docker.sock:/var/run/docker.sock
     env_file:
       - .env
     environment:
@@ -15,6 +18,8 @@ services:
       - EDITOR_USERNAME=${EDITOR_USERNAME:-admin}
       - EDITOR_PASSWORD=${EDITOR_PASSWORD:-admin123}
       - ENVIRONMENT=${ENVIRONMENT}
+      - CADDY_CONTAINER=${CADDY_CONTAINER:-caddy}
+      - CADDY_RELOAD_COMMAND=${CADDY_RELOAD_COMMAND:-docker exec caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile}
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
       interval: 60s

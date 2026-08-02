@@ -10,6 +10,8 @@ A simple web-based editor for Caddy configuration files, designed to run as a Do
 - Unsaved changes warning
 - Success/error notifications
 - File selection dropdown
+- **Save & Snapshot**: keeps a timestamped copy of the previous version before overwriting
+- **Automatic Caddy reload** after save, with reload success/error and the last 5 seconds of logs shown in the UI
 
 ## Prerequisites
 
@@ -31,23 +33,47 @@ Create a `.env` file with the following variables:
 PORT=8099
 CADDY_DIR=/appdata/caddy
 RETURN_IP_ADDRESS=http://10.1.10.10:3001
+
+# Optional
+SNAPSHOT_DIR=/appdata/caddy/snapshots          # default: <CADDY_DIR>/snapshots
+CADDY_CONTAINER=caddy                          # container name used for logs
+CADDY_RELOAD_COMMAND=docker exec caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile
 ```
 
 ### Environment Variables
 
 - `PORT`: The port on the host machine where the editor will be accessible (default: 8099)
 - `CADDY_DIR`: The directory containing your Caddy configuration files
-- `RETURN_IP_ADDRESS`: The URL to redirect to when clicking "Cancel" (optional)
+- `RETURN_IP_ADDRESS`: The URL to redirect to when clicking "Exit" (optional)
+- `SNAPSHOT_DIR`: Directory for timestamped snapshots of previous versions (default: `<CADDY_DIR>/snapshots`)
+- `CADDY_CONTAINER`: Name of the Caddy container, used to fetch recent logs (default: `caddy`)
+- `CADDY_RELOAD_COMMAND`: Shell command to reload Caddy after a save (default: `docker exec caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile`). Set to empty to disable reloading.
+- `EDITOR_USERNAME` / `EDITOR_PASSWORD`: Basic auth credentials (defaults: `admin` / `admin123`)
 
 ## Usage
 
 1. Access the editor at `http://your-server:PORT/`
 2. Select a Caddyfile from the dropdown menu
 3. Edit the configuration
-4. Click "Save Changes" to save
-   - On success: "File saved successfully. To exit, press Cancel." message appears
+4. Click **"Save Changes"** to save, or **"Save & Snapshot"** to also keep a timestamped backup of the previous version
+   - On success: the file is saved, Caddy is reloaded, and a "File saved successfully. Press Exit." message appears
+   - A reload alert shows whether the reload succeeded or failed, plus the last 5 seconds of Caddy logs
    - On error: Error message displayed
-5. Click "Cancel" to exit the editor and return to `RETURN_IP_ADDRESS`
+5. Click **"Exit"** to exit the editor and return to `RETURN_IP_ADDRESS`
+
+## Snapshots
+
+- **"Save & Snapshot"** writes a copy of the old file before the new edits are saved
+- Snapshot files are timestamped (`<filename>.<YYYYMMDD-HHMMSS>.bak`) and stored under `SNAPSHOT_DIR` (default `<CADDY_DIR>/snapshots`)
+- Every snapshot is kept — snapshots are not overwritten or auto-deleted
+
+## Caddy Reload
+
+- After every save, the editor runs `CADDY_RELOAD_COMMAND` to reload your running Caddy instance
+- The reload result and the last 5 seconds of Caddy logs are shown in the UI
+- **Path note**: commands run *inside* the Caddy container via `docker exec`, so use the container's internal config path (e.g. `/etc/caddy/Caddyfile`), not the host path
+- **Requirements**: the editor container must mount `/var/run/docker.sock` and have the `docker` CLI installed (the provided `Dockerfile` and `docker-compose.yaml` already do this)
+- Set `CADDY_RELOAD_COMMAND=` (empty) to disable reloading
 
 ## File Management
 
@@ -61,8 +87,9 @@ To create a new configuration, click the "+ New" link next to the file selector.
 ## Safety Features
 
 - Confirmation dialog before saving changes
+- Confirmation dialog before "Save & Snapshot"
 - Warning before leaving page with unsaved changes
-- Confirmation dialog before canceling with unsaved changes
+- Confirmation dialog before exiting with unsaved changes
 - Loading indicator during save operations
 
 ## Architecture
@@ -74,14 +101,17 @@ To create a new configuration, click the "+ New" link next to the file selector.
 ## API Endpoints
 
 - `GET /` - Main editor interface
-- `POST /save` - Save Caddyfile changes
+- `POST /save` - Save Caddyfile changes (triggers Caddy reload)
+- `POST /save_snapshot` - Save changes with a timestamped snapshot of the previous version (triggers Caddy reload)
 - `GET /new` - Create new Caddyfile
+- `GET /health` - Health check endpoint
 
 ## Docker Compose Configuration
 
 The `docker-compose.yaml` includes:
 - Port mapping from host to container
 - Volume mount for Caddy configuration directory
+- Docker socket mount (`/var/run/docker.sock`) so the editor can reload Caddy and read its logs
 - Environment variable configuration
 - Health checks for container monitoring
 
@@ -119,10 +149,14 @@ The `docker-compose.yaml` includes:
    - Verify the `CADDY_DIR` environment variable points to the correct directory
    - Check that Caddyfiles exist with supported extensions
 
-3. **Cancel button redirects to wrong address**
+3. **Exit button redirects to wrong address**
    - Update the `RETURN_IP_ADDRESS` in your `.env` file
 
-4. **Internal server error**
+4. **"Caddy Reload Failed"**
+   - `docker: not found` → the image is missing the docker CLI; rebuild with `docker compose up -d --build` (the Dockerfile installs `docker.io`)
+   - `no such file or directory` for a config path → the reload command uses the host path but must use the path inside the Caddy container (e.g. `/etc/caddy/Caddyfile`). Update `CADDY_RELOAD_COMMAND`.
+
+5. **Internal server error**
    - Check Docker logs: `docker logs caddy-editor`
    - Verify all required environment variables are set
 
@@ -141,8 +175,9 @@ docker logs -f caddy-editor
 ## Security Notes
 
 - This editor provides direct write access to your Caddy configuration files
+- The container mounts `/var/run/docker.sock` so it can reload Caddy — this grants the container broad control over your Docker daemon. Only run it in a trusted environment.
 - Run behind a reverse proxy with authentication in production
-- The editor does not include authentication by default
+- Basic HTTP authentication via `EDITOR_USERNAME` / `EDITOR_PASSWORD`
 - Consider network isolation for production deployments
 
 ## License
