@@ -1,3 +1,11 @@
+> **Retired 2026-10-17 — archived, not maintained.**
+>
+> This editor's job now lives in [rpmalouin/caddyui](https://github.com/rpmalouin/caddyui) at `/caddyfile`: it
+> shows the mounted Caddyfile, validates it through Caddy's `/adapt`, diffs it against the live config per host,
+> and saves it behind a guard that refuses any change to a `:443` route, `automatic_https` or `apps.tls`.
+> The container was retired the same day (stack dir archived on the host, image deleted, `:8099` and its route
+> removed). Nothing here is deployed or supported any more. The code stays for history.
+
 # Caddyfile Editor
 
 A simple web-based editor for Caddy configuration files, designed to run as a Docker container alongside your Caddy server.
